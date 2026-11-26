@@ -32,7 +32,13 @@ type Branding = {
   lon: number | null;
   timezone: string | null;
   products: DemoProductOut[];
+  addOns?: DemoProductOut[]; // cheap accessories, used only as upsell add-ons
+  orderCount?: number; // how many products the demo order has (default 2)
+  pairs?: UpsellPairs; // hand-picked upsell per ordered item
 };
+
+// Hand-picked upsell per ordered title: a product and the reason, or null for none.
+type UpsellPairs = Record<string, { name: string; blurb: string } | null>;
 
 // Curated accent colors for brands whose sites don't expose a usable theme-color.
 const CURATED_COLORS: [RegExp, string][] = [
@@ -47,9 +53,86 @@ const CURATED_COLORS: [RegExp, string][] = [
   // prioritybicycles.com declares an empty theme-color; the markup picker lands on
   // the yellow of a small repeated icon. The site itself is charcoal.
   [/prioritybicycles/i, "#1c1c1c"],
+  // jaipur.watch: black theme on request (the scraped accent is a bright gold).
+  [/(^|\.)jaipur\.watch$/i, "#111111"],
   // Rylee + Cru's #baa899, darkened so white button text stays readable.
   [/ryleeandcru/i, "#8c7867"],
 ];
+
+// Curated demo orders: the ordered products (by title, in order) and extra store
+// products to mix in. Extras cover products past the first page of /products.json,
+// and are listed among the new arrivals between the scraped products.
+type CuratedOrder = {
+  // A product title, or a product id with the title to show (for same-named variants).
+  order: (string | { id: string; title: string })[];
+  extras?: (CuratedProduct & { id: string })[];
+  pairs?: UpsellPairs;
+  // Extra store searches for add-ons the generic accessory queries miss.
+  addOnSearch?: string[];
+};
+const JWC_CDN = "https://cdn.shopify.com/s/files/1/0565/0150/2134/files";
+const CURATED_ORDERS: [RegExp, CuratedOrder][] = [
+  [
+    /(^|[.])jaipur[.]watch$/i,
+    {
+      // The store titles both Ekam variants "Ekam"; each gets a bracelet in its case colour.
+      order: [
+        { id: "15470282440886", title: "Ekam – Gold" },
+        { id: "15470307770550", title: "Ekam – Steel" },
+      ],
+      pairs: {
+        "Ekam – Gold": {
+          name: "20 MM ADJUSTABLE MESH BRACELET",
+          blurb: "A gold mesh bracelet to match the Ekam's gold case, for a dressier swap from leather.",
+        },
+        "Ekam – Steel": {
+          name: "20 MM ADJUSTABLE METALLIC STEEL BRACELET",
+          blurb: "A steel mesh bracelet to match the Ekam's steel case, for an all-metal look.",
+        },
+      },
+      addOnSearch: ["mesh bracelet"],
+      extras: [
+        { id: "15451036909750", title: "Konark Clock", price: 40000, image: `${JWC_CDN}/Konarkfront.png?v=1793702940` },
+        { id: "8785054105782", title: "Dual Dial Table Clock", price: 12000, image: `${JWC_CDN}/1_75719f32-c886-4486-95b1-66f76808dad2.jpg?v=1776854645` },
+        { id: "8742958923958", title: "Single Watch Roll", price: 5000, image: `${JWC_CDN}/f1.png?v=1770807704` },
+        { id: "15451060437174", title: "Wardrobe Clock", price: 30000, image: `${JWC_CDN}/StorageClockFront.png?v=1793703760` },
+        { id: "8742960758966", title: "Triple Watch Roll", price: 12000, image: `${JWC_CDN}/DSC_0076w.png?v=1770808311` },
+        { id: "15451049853110", title: "Lord Shiva Clock", price: 45000, image: `${JWC_CDN}/ShivjiFrontnewedit.png?v=1793703348` },
+      ],
+    },
+  ],
+];
+
+/** Apply a curated order: ordered products first, then scraped products and extras alternating. */
+function applyCuratedOrder(products: DemoProductOut[], curated: CuratedOrder): DemoProductOut[] {
+  const extras: DemoProductOut[] = (curated.extras ?? []).map((p) => ({
+    id: p.id,
+    title: p.title,
+    variant: "",
+    price: p.price,
+    qty: 1,
+    image: p.image ?? null,
+    variants: [{ title: "Default", price: p.price }],
+  }));
+  const pool = [...products, ...extras];
+  const found = curated.order.flatMap((key) => {
+    const p = typeof key === "string" ? pool.find((c) => c.title === key) : pool.find((c) => c.id === key.id);
+    if (!p) return [];
+    return [{ original: p.title, product: typeof key === "string" ? p : { ...p, title: key.title } }];
+  });
+  const ordered = found.map((f) => f.product);
+  // Skip the ordered products and repeat titles (stores list each variant separately).
+  const seen = new Set(found.flatMap((f) => [f.original, f.product.title]));
+  const rest = (list: DemoProductOut[]) =>
+    list.filter((p) => !seen.has(p.title) && Boolean(seen.add(p.title)));
+  const [scraped, extra] = [rest(products), rest(extras)];
+  const mixed: DemoProductOut[] = [];
+  for (let i = 0; i < Math.max(scraped.length, extra.length); i++) {
+    if (scraped[i]) mixed.push(scraped[i]);
+    if (extra[i]) mixed.push(extra[i]);
+  }
+  return [...ordered, ...mixed];
+}
 
 // Curated promo-card photos, for stores whose first product shot is a cut-out on white.
 const CURATED_PROMOS: [RegExp, string][] = [
@@ -439,6 +522,82 @@ type ShopifyProduct = {
   variants?: { title?: string; price?: string | number }[];
   images?: { src?: string }[];
 };
+
+// --- Add-on accessories ---------------------------------------------------
+// products.json only gives us the first few products, which for most stores are
+// main products. Shopify's predictive search finds the store's accessories, so
+// upsells can offer a small add-on instead of another main product. Most stores OR
+// the words of a query; stores that AND them get one-word queries instead.
+const ADDON_QUERIES = [
+  "accessories strap case cover pouch roll bag",
+  "charger cable care kit lock light pump bracelet",
+];
+const ADDON_WORDS = ["accessories", "strap", "case", "bag", "lock", "light", "charger", "care"];
+const ADDON_PRICE_SHARE = 0.4; // keep in step with lib/tracking
+const MAX_ADDONS = 6;
+
+type PredictiveProduct = {
+  id?: number | string;
+  handle?: string;
+  title?: string;
+  price?: string | number;
+  image?: string | null;
+  featured_image?: { url?: string | null } | null;
+};
+
+async function predictiveProducts(origin: string, q: string): Promise<PredictiveProduct[]> {
+  const json = await directJson(
+    `${origin}/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=10`
+  );
+  const list = (json as { resources?: { results?: { products?: unknown } } } | null)?.resources?.results
+    ?.products;
+  return Array.isArray(list) ? (list as PredictiveProduct[]) : [];
+}
+
+/** Cheap accessories for the first ordered products, or [] when the store has none. */
+async function fetchAddOns(
+  origin: string,
+  products: DemoProductOut[],
+  orderCount: number,
+  extraQueries: string[] = []
+): Promise<DemoProductOut[]> {
+  const first = products[0];
+  if (!first?.price) return [];
+  // Predictive search can price in a different currency than products.json (Shopify
+  // Markets), so look up the first product too and scale by the ratio between them.
+  const [anchor, ...broad] = await Promise.all([
+    predictiveProducts(origin, first.title),
+    ...[...ADDON_QUERIES, ...extraQueries].map((q) => predictiveProducts(origin, q)),
+  ]);
+  const groups = broad.some((g) => g.length)
+    ? broad
+    : await Promise.all(ADDON_WORDS.map((w) => predictiveProducts(origin, w)));
+  const match = anchor.find((p) => String(p.id) === first.id || p.title === first.title);
+  const anchorPrice = Number(match?.price);
+  const scale = anchorPrice > 0 ? first.price / anchorPrice : 1;
+
+  // Cap at the priciest ordered item; each item filters to its own price share later.
+  const cap =
+    Math.max(...products.slice(0, orderCount).map((p) => p.price).filter((n) => n > 0)) * ADDON_PRICE_SHARE;
+  const seen = new Set(products.map((p) => p.title));
+  const out: DemoProductOut[] = [];
+  for (const p of groups.flat()) {
+    const title = String(p.title ?? "").trim();
+    const price = Math.round(Number(p.price) * scale);
+    if (!title || !price || price > cap || seen.has(title)) continue;
+    seen.add(title);
+    out.push({
+      id: String(p.id ?? p.handle ?? title),
+      title,
+      variant: "",
+      price,
+      qty: 1,
+      image: p.image || p.featured_image?.url || null,
+      variants: [{ title: "Default", price }],
+    });
+  }
+  return out.slice(0, MAX_ADDONS);
+}
 
 /** Brand name from a products.json vendor field — fallback when the homepage is unreadable. */
 function vendorFrom(json: unknown): string | null {
@@ -1119,6 +1278,14 @@ export async function POST(req: Request) {
     products = parseProducts(alt);
     if (products.length > 0) productsJson = alt;
   }
+  // Curated order: the chosen products become the ordered items.
+  const curatedOrder = CURATED_ORDERS.find(([re]) => re.test(url.hostname))?.[1];
+  const orderCount = curatedOrder?.order.length ?? 2;
+  if (curatedOrder && products.length > 0) products = applyCuratedOrder(products, curatedOrder);
+
+  // Shopify catalog found: look up its accessories in the background.
+  const addOnsPromise =
+    products.length > 0 ? fetchAddOns(url.origin, products, orderCount, curatedOrder?.addOnSearch) : Promise.resolve([]);
   if (!html) {
     html = await jinaFetch(url.toString(), "html");
   }
@@ -1213,6 +1380,10 @@ export async function POST(req: Request) {
     lon: locale.lon,
     timezone: locale.tz,
     products,
+    addOns: curatedCatalog ? [] : await addOnsPromise,
+    // Only curated orders set it; the client then lists every item on mobile too.
+    orderCount: curatedOrder ? orderCount : undefined,
+    pairs: curatedOrder?.pairs,
   };
   const curatedPromo = CURATED_PROMOS.find(([re]) => re.test(url.hostname));
   if (curatedPromo) data.promoImage = curatedPromo[1];

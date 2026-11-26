@@ -99,6 +99,7 @@ export async function recommendUpsells(
     `A shopper ordered these items: ${JSON.stringify(orderedTitles)}. ` +
       `The store's catalog is: ${JSON.stringify(catalogTitles)}. ` +
       `For EACH ordered item pick the single best complementary add-on from the catalog (must be an exact catalog title, and different from the ordered item). ` +
+      `The add-on should be a small, low-priced accessory for that item (a strap, case, care kit, charger and so on), never another main product of the same kind. ` +
       `Return JSON {"recs": [{"forItem": string, "name": string, "blurb": string}]} where blurb is a friendly one-line reason the two pair well, under 26 words.`
   );
   const recs = out?.recs;
@@ -106,6 +107,28 @@ export async function recommendUpsells(
   return recs.filter(
     (r): r is UpsellRec =>
       r && typeof r.forItem === "string" && typeof r.name === "string" && typeof r.blurb === "string"
+  );
+}
+
+export type ItemTips = { forItem: string; proTip: string; careTip: string };
+
+/** For each ordered item, a pro tip (how to get the most from it) and a care tip, specific to the product. */
+export async function generateItemTips(
+  brandName: string,
+  orderedTitles: string[]
+): Promise<ItemTips[] | null> {
+  const out = await chatJSON(
+    `A shopper just ordered these items from "${brandName}": ${JSON.stringify(orderedTitles)}. ` +
+      `For EACH item write two tips specific to that exact product type: ` +
+      `proTip, a practical tip for using, wearing or styling it; and careTip, how to clean, store or maintain it. ` +
+      `Base them on what the product actually is (a watch needs no washing; a bike part is not styled), and never invent specs or features. ` +
+      `Return JSON {"tips": [{"forItem": string, "proTip": string, "careTip": string}]} with forItem copied exactly from the list. Each tip under 22 words.`
+  );
+  const tips = out?.tips;
+  if (!Array.isArray(tips)) return null;
+  return tips.filter(
+    (t): t is ItemTips =>
+      t && typeof t.forItem === "string" && typeof t.proTip === "string" && typeof t.careTip === "string"
   );
 }
 

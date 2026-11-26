@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import type { Brand } from "@/lib/site";
 import { getPaidProducts } from "@/lib/tracking";
-import type { UpsellRec, HeroCopy } from "@/lib/ai";
+import type { UpsellRec, HeroCopy, ItemTips } from "@/lib/ai";
 
 export type Generated = {
   enabled: boolean;
   cityFacts: string[] | null;
   brandFacts: string[] | null;
   upsells: UpsellRec[] | null;
+  itemTips?: ItemTips[] | null;
   heroCopy: HeroCopy | null;
 };
 
@@ -33,8 +34,8 @@ export function useGenerated(brand: Brand | null): Generated | null {
             brandName: brand.brandName,
             city: brand.city,
             country: brand.country,
-            orderedTitles: products.slice(0, 2).map((p) => p.title),
-            catalogTitles: products.map((p) => p.title),
+            orderedTitles: products.slice(0, brand.orderCount ?? 2).map((p) => p.title),
+            catalogTitles: [...products, ...(brand.addOns ?? [])].map((p) => p.title),
           }),
         });
         if (!cancelled && res.ok) setGen((await res.json()) as Generated);

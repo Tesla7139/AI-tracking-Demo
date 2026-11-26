@@ -57,8 +57,8 @@ export function EmailView({
 
   const accent = brand.brandColor;
   const sym = currencySymbol(brand.currency);
-  const items = buildOrderItems(brand.products, generated?.upsells);
-  const arrivals = buildNewArrivals(brand.products).slice(0, 6);
+  const items = buildOrderItems(brand.products, generated?.upsells, generated?.itemTips, brand.addOns, brand.orderCount, brand.pairs);
+  const arrivals = buildNewArrivals(brand.products, brand.orderCount).slice(0, 6);
   const brandFact = generated?.brandFacts?.[0] || brandDidYouKnows(brand.brandName)[0];
   const host = (() => {
     try {

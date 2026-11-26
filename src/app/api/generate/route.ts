@@ -4,6 +4,7 @@ import {
   generateCityFacts,
   generateBrandFacts,
   generateHeroCopy,
+  generateItemTips,
   recommendUpsells,
 } from "@/lib/ai";
 
@@ -15,6 +16,7 @@ type GenResult = {
   cityFacts: string[] | null;
   brandFacts: string[] | null;
   upsells: Awaited<ReturnType<typeof recommendUpsells>>;
+  itemTips: Awaited<ReturnType<typeof generateItemTips>>;
   heroCopy: Awaited<ReturnType<typeof generateHeroCopy>>;
 };
 
@@ -47,6 +49,7 @@ export async function POST(req: Request) {
       cityFacts: null,
       brandFacts: null,
       upsells: null,
+      itemTips: null,
       heroCopy: null,
     });
   }
@@ -60,20 +63,23 @@ export async function POST(req: Request) {
     return NextResponse.json(hit.data);
   }
 
-  const [cityFacts, brandFacts, upsells, heroCopy] = await Promise.all([
+  const [cityFacts, brandFacts, upsells, itemTips, heroCopy] = await Promise.all([
     city ? generateCityFacts(city, country || "") : Promise.resolve(null),
     brandName ? generateBrandFacts(brandName, description) : Promise.resolve(null),
     orderedTitles?.length && catalogTitles?.length
       ? recommendUpsells(orderedTitles, catalogTitles)
       : Promise.resolve(null),
+    orderedTitles?.length
+      ? generateItemTips(brandName || "", orderedTitles)
+      : Promise.resolve(null),
     brandName ? generateHeroCopy(brandName, catalogTitles || []) : Promise.resolve(null),
   ]);
 
-  const data: GenResult = { enabled: true, cityFacts, brandFacts, upsells, heroCopy };
+  const data: GenResult = { enabled: true, cityFacts, brandFacts, upsells, itemTips, heroCopy };
 
   // Only cache a result that actually produced something, so a transient failure
   // (breaker tripped → all nulls) isn't cached and can be retried later.
-  if (cityFacts || brandFacts || upsells || heroCopy) {
+  if (cityFacts || brandFacts || upsells || itemTips || heroCopy) {
     CACHE.set(cacheKey, { exp: Date.now() + TTL_MS, data });
   }
 

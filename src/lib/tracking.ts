@@ -162,27 +162,83 @@ export function getPaidProducts(products: Product[]): Product[] {
 }
 
 type UpsellPick = { forItem: string; name: string; blurb: string };
+type TipsPick = { forItem: string; proTip: string; careTip: string };
+
+// An add-on should be a small extra, not a second big purchase: prefer products at
+// most this share of the ordered item's price.
+const ADDON_PRICE_SHARE = 0.4;
+const ACCESSORY_TITLE =
+  /\b(strap|band|bracelet|case|cover|pouch|sleeve|charger|cable|adapter|stand|dock|protector|guard|cleaning|cleaner|care|kit|spray|brush|polish|wallet|card holder|keychain|lanyard|belt|socks?|laces?|insoles?|bag|tote|box|organi[sz]er|mount|holder|lock|light|bell|bottle|cage|pump|grips?|refill|filter|spare|replacement|batter(y|ies))\b/i;
+
+/** Add-on candidates for an ordered product, best first: products within
+ *  ADDON_PRICE_SHARE of its price (accessories first), else accessories that are
+ *  still cheaper than it. Never another main product at a similar or higher price. */
+/** True when two products share a meaningful title word ("Konark Clock" / "Table Clock"). */
+function sameKind(a: Product, b: Product): boolean {
+  const words = new Set(a.title.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3));
+  return b.title.toLowerCase().split(/[^a-z]+/).some((w) => words.has(w));
+}
+
+function addOnCandidates(p: Product, paid: Product[]): Product[] {
+  const others = paid.filter((c) => c.id !== p.id && c.title !== p.title);
+  const isAcc = (c: Product) => ACCESSORY_TITLE.test(c.title);
+  // Same kind first (a clock gets a clock), then accessories, then the rest.
+  const small = others.filter((c) => c.price <= p.price * ADDON_PRICE_SHARE);
+  if (small.length) {
+    return [
+      ...small.filter((c) => sameKind(p, c)),
+      ...small.filter((c) => !sameKind(p, c) && isAcc(c)),
+      ...small.filter((c) => !sameKind(p, c) && !isAcc(c)),
+    ];
+  }
+  return others.filter((c) => c.price < p.price && ACCESSORY_TITLE.test(c.title)).sort((a, b) => a.price - b.price);
+}
 
 /** Build demo orders and paid recommendations; only missing catalogs use samples. */
-export function buildOrderItems(products: Product[], upsells?: UpsellPick[] | null): OrderItem[] {
+export function buildOrderItems(
+  products: Product[],
+  upsells?: UpsellPick[] | null,
+  tips?: TipsPick[] | null,
+  addOns: Product[] = [],
+  count = 2,
+  pairs?: Record<string, { name: string; blurb: string } | null>
+): OrderItem[] {
   if (products.length === 0) return SAMPLE_ORDER_ITEMS;
   const paid = getPaidProducts(products);
-  return paid.slice(0, 2).map((p, i) => {
-    const candidates = paid.filter((candidate) => candidate.id !== p.id);
-    const recIdx = paid.length > 2 ? i + 2 : (i + 1) % paid.length;
-    const preferred = paid[recIdx];
-    let rec = candidates.find((candidate) => candidate === preferred) ?? candidates[0];
+  // Upsells can come from the catalog or the store's accessories (brand.addOns).
+  const pool = [...paid, ...getPaidProducts(addOns)];
+  const used = new Set<string>();
+  return paid.slice(0, count).map((p) => {
+    const candidates = addOnCandidates(p, pool);
+    // Best candidate another item isn't already using (so two items don't repeat one add-on).
+    let rec: Product | undefined = candidates.find((c) => !used.has(c.title)) ?? candidates[0];
     let blurb = "A perfect match to round out your order, hand-picked to pair with your pick.";
 
     // Cached/generated names must still resolve to one distinct, paid product.
     const pick = upsells?.find((u) => u.forItem === p.title);
     if (pick) {
-      const matches = products.filter((candidate) => candidate.title === pick.name);
-      if (matches.length === 1 && candidates.includes(matches[0])) {
+      const matches = pool.filter((candidate) => candidate.title === pick.name);
+      // When a same-kind add-on exists, the AI's pick must be one too.
+      const kind = candidates.filter((c) => sameKind(p, c));
+      const allowed = kind.length ? kind : candidates;
+      if (matches.length === 1 && allowed.includes(matches[0])) {
         rec = matches[0];
         blurb = pick.blurb || blurb;
       }
     }
+
+    // A hand-picked pairing (brand.pairs) beats both the rule and the AI.
+    if (pairs && p.title in pairs) {
+      const pair = pairs[p.title];
+      const product = pair ? pool.find((c) => c.title === pair.name) : undefined;
+      rec = product;
+      if (pair) blurb = pair.blurb;
+    }
+
+    if (rec) used.add(rec.title);
+
+    // AI-written tips for this exact product; neutral fallbacks until they arrive.
+    const tip = tips?.find((t) => t.forItem === p.title);
 
     return {
       name: p.title,
@@ -190,8 +246,8 @@ export function buildOrderItems(products: Product[], upsells?: UpsellPick[] | nu
       qty: p.qty || 1,
       price: p.price,
       image: p.image || SAMPLE_ORDER_ITEMS[0].image,
-      styleTip: "A versatile pick that layers easily and works for any occasion.",
-      careTip: "Follow the care label; a gentle cold wash keeps it looking new for longer.",
+      styleTip: tip?.proTip || "Make it part of your everyday routine to get the most out of it.",
+      careTip: tip?.careTip || "Follow the care instructions that come with it to keep it in top shape.",
       usageTip: "",
       rec: rec ? {
         name: rec.title,
@@ -203,11 +259,11 @@ export function buildOrderItems(products: Product[], upsells?: UpsellPick[] | nu
 }
 
 /** Build paid New Arrivals; don't substitute samples for an all-free catalog. */
-export function buildNewArrivals(products: Product[]): ArrivalProduct[] {
+export function buildNewArrivals(products: Product[], orderCount = 2): ArrivalProduct[] {
   if (products.length === 0) return SAMPLE_NEW_ARRIVALS;
   const paid = getPaidProducts(products);
   // Keep new picks first, then include products already shown in the order above.
-  const src = [...paid.slice(2), ...paid.slice(0, 2)];
+  const src = [...paid.slice(orderCount), ...paid.slice(0, orderCount)];
   return src.slice(0, 10).map((p) => ({ name: p.title, price: p.price, image: p.image || "" }));
 }
 

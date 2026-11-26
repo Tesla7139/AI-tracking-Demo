@@ -110,6 +110,18 @@ function BrandLogo({ brand }: { brand: Brand }) {
   );
 }
 
+// Brands whose demo page shouldn't show the sale ribbon.
+const NO_SALE_RIBBON = [/(^|[.])jaipur[.]watch$/i];
+
+function hasSaleRibbon(brand: Brand): boolean {
+  try {
+    const host = new URL(brand.url ?? "").hostname;
+    return !NO_SALE_RIBBON.some((re) => re.test(host));
+  } catch {
+    return true;
+  }
+}
+
 export function TrackingHeader({ brand }: { brand: Brand }) {
   const { h, m, s } = useCountdown(5 * 3600 + 42 * 60);
   const [showSale, setShowSale] = useState(true);
@@ -118,8 +130,8 @@ export function TrackingHeader({ brand }: { brand: Brand }) {
   return (
     <>
       {/* Sale ribbon — dark bar, white text, translucent pills (matches the Figma).
-          Hidden on mobile (the strip isn't wanted there). */}
-      {showSale && !mobile && (
+          Hidden on mobile (the strip isn't wanted there) and for NO_SALE_RIBBON brands. */}
+      {showSale && !mobile && hasSaleRibbon(brand) && (
       <div
         className={`relative flex items-center justify-center text-white ${
           mobile ? "px-8 py-1.5 text-[11px]" : "px-6 py-3 text-sm"

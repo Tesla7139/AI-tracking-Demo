@@ -50,6 +50,9 @@ export function useBrand() {
       lon: data?.lon ?? DEFAULT_BRAND.lon,
       timezone: data?.timezone ?? DEFAULT_BRAND.timezone,
       products: data?.products ?? [],
+      addOns: data?.addOns ?? [],
+      orderCount: data?.orderCount,
+      pairs: data?.pairs,
     });
     setStatus("ready");
   }, []);

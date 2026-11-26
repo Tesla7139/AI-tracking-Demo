@@ -41,6 +41,12 @@ export type Brand = {
   lon: number | null;
   timezone: string | null;
   products: Product[];
+  /** Cheap accessories from the store, used only as upsell add-ons. */
+  addOns?: Product[];
+  /** How many products the demo order has (default 2). */
+  orderCount?: number;
+  /** Hand-picked upsell per ordered title (null = no upsell for that item). */
+  pairs?: Record<string, { name: string; blurb: string } | null>;
 };
 
 /** Default brand shown before a store resolves (keeps the page from ever looking empty). */

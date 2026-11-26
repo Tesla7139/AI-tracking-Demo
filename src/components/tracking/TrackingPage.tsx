@@ -52,7 +52,7 @@ export function TrackingPage({
   const sampled = brand.products.length === 0;
   const brandPhoto = sampled ? brand.bannerImage || brand.ogImage : null;
 
-  const arrivals = buildNewArrivals(brand.products);
+  const arrivals = buildNewArrivals(brand.products, brand.orderCount);
   if (brandPhoto && arrivals.length) arrivals[0] = { ...arrivals[0], image: brandPhoto };
 
   // AI-generated content when available, else the static/curated fallbacks.
@@ -70,7 +70,7 @@ export function TrackingPage({
   // Order items from the catalog; override the upsell with the AI pick when present.
   const items = isRylee
     ? rylee.ORDER_ITEMS
-    : withItemGuides(brand, buildOrderItems(brand.products, generated?.upsells));
+    : withItemGuides(brand, buildOrderItems(brand.products, generated?.upsells, generated?.itemTips, brand.addOns, brand.orderCount, brand.pairs));
   if (brandPhoto && items.length && !isRylee) items[0] = { ...items[0], image: brandPhoto };
   const orderValue =
     sym + items.reduce((s, it) => s + it.price * (it.qty || 1), 0).toLocaleString();
@@ -132,7 +132,7 @@ export function TrackingPage({
               items={items}
               accent={accent}
               sym={sym}
-              showAll={isRylee}
+              showAll={isRylee || brand.orderCount !== undefined}
               proTipColors={isRylee ? rylee.PRO_TIP_COLORS : undefined}
             />
           </div>

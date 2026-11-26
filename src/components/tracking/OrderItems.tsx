@@ -316,7 +316,7 @@ export function OrderItems({
         {showAll && items.length > 1 ? (
           <div className="thin-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3">
             {items.map((it, i) => (
-              <div key={it.name} className="flex w-[82%] shrink-0 snap-center flex-col">
+              <div key={`${it.name}-${i}`} className="flex w-[82%] shrink-0 snap-center flex-col">
                 <p className="mb-1.5 text-[11px] font-semibold text-muted-foreground">
                   Item {i + 1} of {items.length} · {it.variant}
                 </p>
@@ -337,7 +337,7 @@ export function OrderItems({
       <div className="relative mt-4 min-h-0 flex-1">
         <div className="thin-scrollbar absolute inset-0 flex flex-col gap-6 overflow-y-auto pr-2">
           {items.map((item, i) => (
-            <OrderItemCard key={item.name} item={item} index={i} total={items.length} accent={accent} sym={sym} />
+            <OrderItemCard key={`${item.name}-${i}`} item={item} index={i} total={items.length} accent={accent} sym={sym} />
           ))}
         </div>
       </div>
