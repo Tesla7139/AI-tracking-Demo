@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Gem, HeartHandshake, Package, ShieldCheck, SlidersHorizontal, Star, Wrench, X } from "lucide-react";
+import { Gem, HeartHandshake, Package, SlidersHorizontal, Star, Wrench, X } from "lucide-react";
 import { type ItemGuide, type OrderItem } from "@/lib/tracking";
 import { formatPrice } from "@/lib/site";
 import { TrackingCard, ImageTile } from "./TrackingCard";
@@ -64,8 +64,9 @@ function Tip({
 }
 
 const GUIDE_SECTIONS = [
-  { key: "setup", label: "How to setup", icon: Wrench, bg: "#fff6e5", color: "#d97706" },
-  { key: "maintain", label: "How to maintain", icon: ShieldCheck, bg: "#f1f1f1", color: "#1c1c1c" },
+  // Same icons and colours as the Pro Tip / Care Tip boxes above.
+  { key: "setup", label: "How to setup", icon: Gem, bg: "#e8f8ef", color: "#00a862" },
+  { key: "maintain", label: "How to maintain", icon: HeartHandshake, bg: "#eff6fe", color: "#3b82f6" },
 ] as const;
 
 /** "How to setup" + "How to maintain" bullet lists; shared by the modal and the sheet. */
