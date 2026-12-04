@@ -142,7 +142,7 @@ export function TrackingHeader({ brand }: { brand: Brand }) {
           // Compact single line so the strip stays thin on a phone.
           <div className="flex w-full min-w-0 items-center justify-center gap-2 overflow-hidden">
             <Gift className="size-3.5 shrink-0" />
-            <span className="truncate font-medium">25% OFF + Free Shipping</span>
+            <span className="truncate font-medium">20% OFF your next order</span>
             <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
               <Seg value={h} />
               <span className="opacity-70">:</span>
@@ -156,10 +156,10 @@ export function TrackingHeader({ brand }: { brand: Brand }) {
             <span className="flex items-center gap-2">
               <Gift className="size-4 shrink-0" />
               <span className="hidden sm:inline">
-                Summer Slumber Party Sale: 25% OFF 1000&apos;s of finds + FREE Shipping Sitewide Use code:
+                Special Offer for You! Get 20% off on your next order with code
               </span>
-              <span className="sm:hidden">Summer Sale: 25% OFF + FREE Shipping</span>
-              <span className="rounded bg-white/15 px-2 py-1 font-bold tracking-wide">FLASH</span>
+              <span className="sm:hidden">Get 20% off your next order</span>
+              <span className="rounded bg-white/15 px-2 py-1 font-bold tracking-wide">SAVE20</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Timer className="size-4" />

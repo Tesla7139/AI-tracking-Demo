@@ -23,6 +23,7 @@ import { MobileUpsell } from "./MobileUpsell";
 import { MobileStatus } from "./MobileStatus";
 import { EverydayBanner, FestivePicks, KidPromo, KidsPicks, SiblingSet } from "./RyleeSections";
 import * as rylee from "@/lib/brands/ryleeandcru";
+import { OfferCard, useProfit } from "./ProfitView";
 
 // Persists across remounts within a session so the entrance reveal plays only ONCE
 // (not every time the desktop/mobile toggle remounts the page — that looked glitchy).
@@ -43,6 +44,8 @@ export function TrackingPage({
   variant?: "ryleeandcru";
 }) {
   const mobile = useDevice() === "mobile";
+  // Clickpost Profit mode: embeds the partner-offer card into the page.
+  const profit = useProfit() === "embedded";
   const isRylee = variant === "ryleeandcru";
   const accent = brand.brandColor;
   const city = location?.city ?? null;
@@ -126,6 +129,8 @@ export function TrackingPage({
             </div>
           </div>
 
+          {profit && <OfferCard />}
+
           {/* Order items (tips open in a pop-up) */}
           <div id="tour-items" className="scroll-mt-24">
             <OrderItems
@@ -185,6 +190,18 @@ export function TrackingPage({
             mobile ? "grid-cols-3" : "lg:grid-cols-3"
           }`}
         >
+          {/* Profit row: partner offer ∥ Did You Know (moved up from row 2) */}
+          {profit && (
+            <>
+              <motion.div className={`min-w-0 ${mobile ? "col-span-2" : "lg:col-span-2"}`} {...reveal(0.1)}>
+                <OfferCard className="h-full" />
+              </motion.div>
+              <motion.div id="tour-didyouknow" className="min-w-0 scroll-mt-24 [&>div]:h-full" {...reveal(0.12)}>
+                <InfoCard icon={Lightbulb} title="Did You Know?" items={brandFacts} accent={accent} />
+              </motion.div>
+            </>
+          )}
+
           {/* Row 1 */}
           <motion.div
             id="tour-journey"
@@ -214,9 +231,11 @@ export function TrackingPage({
             <OrderItems items={items} accent={accent} sym={sym} />
           </motion.div>
           <motion.div className="flex min-w-0 flex-col gap-5" {...reveal(0.54)}>
-            <div id="tour-didyouknow" className="scroll-mt-24">
-              <InfoCard icon={Lightbulb} title="Did You Know?" items={brandFacts} accent={accent} />
-            </div>
+            {!profit && (
+              <div id="tour-didyouknow" className="scroll-mt-24">
+                <InfoCard icon={Lightbulb} title="Did You Know?" items={brandFacts} accent={accent} />
+              </div>
+            )}
             <OrderDetails orderValue={orderValue} />
             <PromoCard brand={brand} className="flex-1" />
           </motion.div>

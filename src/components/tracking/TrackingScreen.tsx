@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown, ChevronRight, Play } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, PanelLeftOpen, Play } from "lucide-react";
 import type { Brand } from "@/lib/site";
 import { TOUR_STEPS, MOBILE_TOUR_STEPS, firstSectionStepForCard } from "@/lib/tour";
 import type { Generated } from "@/hooks/useGenerated";
 import { FeaturePanel } from "./FeaturePanel";
 import { TourOverlay, type TargetRect } from "./TourOverlay";
 import { EmailView } from "./EmailPreview";
+import { AnimatePresence as Presence } from "framer-motion";
+import { ProfitContext, OfferOverlay } from "./ProfitView";
 import { DeviceContext } from "./device";
 import { PhoneFrame } from "./PhoneFrame";
 import { SheetHostContext } from "./sheet";
@@ -22,6 +24,7 @@ const MOBILE_FEATURES: { title: string; run: () => void }[] = [
   { title: "Real-time tracking", run: () => fire("cp:preview-feature", { card: 1 }) },
   { title: "Personalized tips", run: () => fire("cp:preview-feature", { card: 2 }) },
   { title: "AI Emails", run: () => fire("cp:open-email") },
+  { title: "Clickpost Profit", run: () => fire("cp:open-profit") },
 ];
 
 /**
@@ -43,12 +46,22 @@ export function TrackingScreen({
   const [step, setStep] = useState<number | null>(null);
   // AI email preview modal open/closed.
   const [emailOpen, setEmailOpen] = useState(false);
+  // Clickpost Profit mode: same tracking page with the partner-offer card embedded.
+  const [profitOpen, setProfitOpen] = useState(false);
+  // Profit presentation: offer embedded in the page (default) or as a pop-up overlay.
+  const [profitMode, setProfitMode] = useState<"embedded" | "overlay">("embedded");
+  // Overlay pop-up visible (closing it keeps Overlay mode; clicking Overlay again reopens).
+  const [overlayShown, setOverlayShown] = useState(false);
   // Device preview: desktop (wide frame) or mobile (phone-shaped frame).
   const [view, setView] = useState<"desktop" | "mobile">("desktop");
   // Real small-screen device (not a desktop previewing mobile) → full-screen layout.
   const [compact, setCompact] = useState(false);
   // Mobile "Features" dropdown open/closed.
   const [menuOpen, setMenuOpen] = useState(false);
+  // Desktop feature panel: collapses (slides away) so the demo window widens; while it's
+  // collapsed a reopen icon + current-feature dropdown sit at the start of the top bar.
+  const [railOpen, setRailOpen] = useState(true);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 1023px)");
     const sync = () => setCompact(mq.matches);
@@ -100,6 +113,7 @@ export function TrackingScreen({
       const detail = (e as CustomEvent<{ step?: number }>).detail;
       const start = typeof detail?.step === "number" ? detail.step : 0;
       setEmailOpen(false);
+      setProfitOpen(false);
       setPreview(null);
       setStep(start);
     };
@@ -112,6 +126,7 @@ export function TrackingScreen({
     const onPreview = (e: Event) => {
       const card = (e as CustomEvent<{ card?: number }>).detail?.card ?? 0;
       setEmailOpen(false);
+      setProfitOpen(false);
       setStep(null);
       setPreview(firstSectionStepForCard(card, stepsRef.current));
     };
@@ -124,11 +139,133 @@ export function TrackingScreen({
     const onEmail = () => {
       setStep(null);
       setPreview(null);
+      setProfitOpen(false);
       setEmailOpen(true);
     };
     window.addEventListener("cp:open-email", onEmail as EventListener);
     return () => window.removeEventListener("cp:open-email", onEmail as EventListener);
   }, []);
+
+  // Clickpost Profit card → show the profit view inside the same screen.
+  useEffect(() => {
+    const onProfit = () => {
+      setStep(null);
+      setPreview(null);
+      setEmailOpen(false);
+      setProfitOpen(true);
+      setProfitMode("embedded");
+      setOverlayShown(false);
+      // Bring the offer card into view once it has rendered.
+      window.setTimeout(
+        () => document.getElementById("profit-offer")?.scrollIntoView({ behavior: "smooth", block: "center" }),
+        120
+      );
+    };
+    window.addEventListener("cp:open-profit", onProfit);
+    return () => window.removeEventListener("cp:open-profit", onProfit);
+  }, []);
+
+  const profitValue = profitOpen ? profitMode : "off";
+  // Feature shown in the collapsed-panel pill.
+  const activeCardIdx =
+    typeof (step ?? preview) === "number" ? steps[(step ?? preview) as number]?.card ?? null : null;
+  const currentFeature = profitOpen
+    ? "Clickpost Profit"
+    : emailOpen
+    ? "AI Emails"
+    : activeCardIdx !== null
+    ? MOBILE_FEATURES[activeCardIdx]?.title ?? "Features"
+    : "Features";
+  const railControls = (
+    <div className="relative flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => {
+          setRailOpen(true);
+          setTopMenuOpen(false);
+        }}
+        aria-label="Show features"
+        title="Show features"
+        className="flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-700 transition-colors hover:bg-white/60 hover:text-slate-950"
+      >
+        <PanelLeftOpen className="size-[18px]" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setTopMenuOpen((v) => !v)}
+        aria-expanded={topMenuOpen}
+        aria-haspopup="menu"
+        className="flex items-center gap-2 whitespace-nowrap rounded-full bg-slate-900 py-1.5 pl-4 pr-3 text-[13px] font-semibold text-white transition-colors hover:bg-slate-800"
+      >
+        {currentFeature}
+        <ChevronDown className={`size-3.5 text-white/70 transition-transform ${topMenuOpen ? "rotate-180" : ""}`} />
+      </button>
+      {topMenuOpen && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setTopMenuOpen(false)} />
+          <div role="menu" className="absolute left-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+            {MOBILE_FEATURES.map((f) => {
+              const active = f.title === currentFeature;
+              return (
+                <button
+                  key={f.title}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    f.run();
+                    setTopMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13.5px] font-semibold transition-colors ${
+                    active ? "bg-primary/10 text-primary" : "text-slate-800 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className="flex-1">{f.title}</span>
+                  {active && <Check className="size-4 shrink-0" strokeWidth={3} />}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+  const chooseProfitMode = (m: "embedded" | "overlay") => {
+    setProfitMode(m);
+    setOverlayShown(m === "overlay");
+    if (m === "embedded") {
+      window.setTimeout(
+        () => document.getElementById("profit-offer")?.scrollIntoView({ behavior: "smooth", block: "center" }),
+        120
+      );
+    }
+  };
+  // Embedded / Overlay switch, shown beside the device toggle while Clickpost Profit is on.
+  const profitToggle = profitOpen ? (
+    <div className="flex shrink-0 items-center gap-1 rounded-full bg-slate-100 p-1 shadow-md ring-1 ring-black/5">
+      {(["embedded", "overlay"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          onClick={() => chooseProfitMode(m)}
+          className={`rounded-full px-4 py-1 text-[13px] capitalize transition-all ${
+            profitMode === m
+              ? "bg-[#f14915] font-semibold text-white shadow-sm"
+              : "font-medium text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          {m}
+        </button>
+      ))}
+    </div>
+  ) : null;
+  // Pop-up offer over the screen (sits in the screen's positioned wrapper).
+  const overlayLayer = (
+    <Presence>
+      {profitOpen && profitMode === "overlay" && overlayShown && !emailOpen && (
+        <OfferOverlay key="offer-overlay" onClose={() => setOverlayShown(false)} />
+      )}
+    </Presence>
+  );
 
   // The index currently driving the overlay: tour step wins, else the preview.
   const activeIndex = step ?? preview;
@@ -208,6 +345,7 @@ export function TrackingScreen({
           >
             Book a demo
           </a>
+          {profitToggle}
         </div>
         <SheetHostContext.Provider value={compactSheetHost}>
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
@@ -216,12 +354,13 @@ export function TrackingScreen({
                 {emailOpen ? (
                   <EmailView brand={brand} generated={generated} onClose={() => setEmailOpen(false)} />
                 ) : (
-                  children
+                  <ProfitContext.Provider value={profitValue}>{children}</ProfitContext.Provider>
                 )}
               </DeviceContext.Provider>
             </div>
             {/* Sheet layer for real-mobile */}
             <div ref={setCompactSheetHost} className="pointer-events-none absolute inset-0 z-30" />
+            <DeviceContext.Provider value="mobile">{overlayLayer}</DeviceContext.Provider>
           </div>
         </SheetHostContext.Provider>
 
@@ -248,11 +387,32 @@ export function TrackingScreen({
       className="fixed inset-0 flex items-center justify-center gap-8 overflow-hidden p-3 sm:p-6 lg:gap-10 lg:px-10 lg:py-4"
       style={bgStyle}
     >
-      <FeaturePanel
-        brand={brand}
-        className={`hidden xl:flex ${view === "mobile" ? "absolute left-6 top-6 z-10" : ""}`}
-        activeStep={activeIndex}
-      />
+      {/* Feature panel: its width animates to 0 when collapsed (the screen grows with it),
+          while its contents keep their width and slide left under the clip. */}
+      <div
+        aria-hidden={!railOpen || undefined}
+        inert={!railOpen || undefined}
+        className={`hidden shrink-0 self-start overflow-hidden transition-[width,margin] duration-500 ease-[cubic-bezier(.65,0,.35,1)] xl:block ${
+          view === "mobile" ? "absolute left-6 top-6 z-10" : ""
+        } ${railOpen ? "w-[256px]" : `w-0 ${view === "mobile" ? "" : "-mr-8 lg:-mr-10"}`}`}
+      >
+        <div
+          className={`w-[256px] transition-[opacity,translate] duration-500 ease-[cubic-bezier(.65,0,.35,1)] ${
+            railOpen ? "" : "-translate-x-1/3 opacity-0"
+          }`}
+        >
+          <FeaturePanel
+            brand={brand}
+            className="flex"
+            activeStep={activeIndex}
+            profitActive={profitOpen}
+            onCollapse={() => {
+              setRailOpen(false);
+              setTopMenuOpen(false);
+            }}
+          />
+        </div>
+      </div>
 
       {/* Persistent top-right CTA (same spot in desktop and mobile), left of the close X */}
       <a
@@ -303,15 +463,18 @@ export function TrackingScreen({
           </div>
         );
         const screen = (
-          <div ref={scrollRef} className="thin-scrollbar h-full flex-1 overflow-y-auto overflow-x-hidden">
-            <DeviceContext.Provider value={view}>
-              {emailOpen ? (
-                <EmailView brand={brand} generated={generated} onClose={() => setEmailOpen(false)} />
-              ) : (
-                children
-              )}
-            </DeviceContext.Provider>
-          </div>
+          <DeviceContext.Provider value={view}>
+            <div className="relative flex h-full min-h-0 flex-1 flex-col">
+              <div ref={scrollRef} className="thin-scrollbar h-full flex-1 overflow-y-auto overflow-x-hidden">
+                {emailOpen ? (
+                  <EmailView brand={brand} generated={generated} onClose={() => setEmailOpen(false)} />
+                ) : (
+                  <ProfitContext.Provider value={profitValue}>{children}</ProfitContext.Provider>
+                )}
+              </div>
+              {overlayLayer}
+            </div>
+          </DeviceContext.Provider>
         );
 
         return (
@@ -324,10 +487,15 @@ export function TrackingScreen({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.97 }}
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                className="flex h-full w-full min-w-0 max-w-[1040px] flex-col gap-3"
+                className={`flex h-full w-full min-w-0 flex-col gap-3 transition-[max-width] duration-500 ease-[cubic-bezier(.65,0,.35,1)] ${
+                  railOpen ? "max-w-[1040px]" : "max-w-[1280px]"
+                }`}
               >
-                <div className="relative flex min-w-0 shrink-0 items-center">
+                <div className="relative z-20 flex min-w-0 shrink-0 items-center">
+                  {!railOpen && <div className="mr-2 hidden xl:block">{railControls}</div>}
                   {startTour}
+                  {/* Embedded / Overlay (Clickpost Profit only), in the free space beside Start tour */}
+                  {profitToggle && <div className="ml-3">{profitToggle}</div>}
                   <div className="absolute left-1/2 -translate-x-1/2">{toggle}</div>
                 </div>
                 <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-white shadow-[0_40px_120px_-20px_rgba(0,0,0,0.6)] ring-2 ring-black">
@@ -349,8 +517,10 @@ export function TrackingScreen({
                 <div className="absolute top-6" style={{ right: "calc(50% + 205px)" }}>
                   {startTour}
                 </div>
-                <div className="absolute top-6" style={{ left: "calc(50% + 205px)" }}>
+                {!railOpen && <div className="absolute left-6 top-6 z-20 hidden xl:block">{railControls}</div>}
+                <div className="absolute top-6 flex flex-col items-start gap-2" style={{ left: "calc(50% + 205px)" }}>
                   {toggle}
+                  {profitToggle}
                 </div>
               </motion.div>
             )}
