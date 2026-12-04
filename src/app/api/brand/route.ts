@@ -55,6 +55,8 @@ const CURATED_COLORS: [RegExp, string][] = [
   [/prioritybicycles/i, "#1c1c1c"],
   // jaipur.watch: black theme on request (the scraped accent is a bright gold).
   [/(^|\.)jaipur\.watch$/i, "#111111"],
+  // lids.com: black, as on its site (nothing scrapes past the bot wall).
+  [/(^|\.)lids\./i, "#111111"],
   // Rylee + Cru's #baa899, darkened so white button text stays readable.
   [/ryleeandcru/i, "#8c7867"],
 ];
@@ -72,6 +74,27 @@ type CuratedOrder = {
 };
 const JWC_CDN = "https://cdn.shopify.com/s/files/1/0565/0150/2134/files";
 const CURATED_ORDERS: [RegExp, CuratedOrder][] = [
+  [
+    /(^|[.])lids[.]/i,
+    {
+      // Products come from the curated Lids catalog (already in this order); each
+      // ordered item gets one of the two caps as its "Perfect Pair".
+      order: [
+        "Manchester City x C.P. Company Puma Fourth 2026/27 Authentic Jersey - Orange",
+        "Virginia Cavaliers Nike Cavman Basketball Fleece Hoodie - Navy",
+      ],
+      pairs: {
+        "Manchester City x C.P. Company Puma Fourth 2026/27 Authentic Jersey - Orange": {
+          name: "New York Yankees New Era White Logo 59FIFTY Fitted Hat - Red",
+          blurb: "A bold red 59FIFTY to round out your game-day fit, a classic cap to wear with your new kit.",
+        },
+        "Virginia Cavaliers Nike Cavman Basketball Fleece Hoodie - Navy": {
+          name: "2027 Daytona 500 American Flag Eagle Adjustable Hat - White/Navy",
+          blurb: "A white and navy cap that matches your navy hoodie for an easy, coordinated look.",
+        },
+      },
+    },
+  ],
   [
     /(^|[.])jaipur[.]watch$/i,
     {
@@ -137,6 +160,8 @@ function applyCuratedOrder(products: DemoProductOut[], curated: CuratedOrder): D
 // Curated promo-card photos, for stores whose first product shot is a cut-out on white.
 const CURATED_PROMOS: [RegExp, string][] = [
   [/prioritybicycles/i, "https://www.prioritybicycles.com/cdn/shop/files/commuter-bikes.jpg?width=900"],
+  // Right side of Lids' "It's the gift that counts" '47 banner (the full banner's own lettering clashed with the card copy).
+  [/(^|[.])lids[.]/i, "/brands/lids/promo.jpg"],
 ];
 
 // Curated banners for stores whose scraped hero image is unusable.
@@ -159,6 +184,9 @@ const CURATED_CATALOGS: {
   logo?: string;
   currency?: string;
   banner?: string;
+  /** Use this catalog even when scraping returns products (for stores whose
+   *  scrape only yields junk, e.g. promo strips read as products). */
+  force?: boolean;
   products: CuratedProduct[];
 }[] = [
   {
@@ -273,6 +301,31 @@ const CURATED_CATALOGS: {
         image:
           "https://assets.adidas.com/images/w_766,h_766,f_auto,q_auto,fl_lossy,c_fill,g_auto/755c1c18ba754c01b3c8349172064ddc_9366/PREMIUM_ESSENTIALS_TWILL_JACKET_Beige_KS1694_23_hover_model.jpg",
       },
+    ],
+  },
+  {
+    // lids.com sits behind Akamai (403 "Access Denied" to every request) and isn't on
+    // Shopify, so nothing real scrapes; the only fallback "product" is a promo strip.
+    // Real products, prices and images from lids.com (Dec 2026, supplied by hand).
+    match: /(^|\.)lids\./i,
+    name: "Lids",
+    currency: "USD",
+    force: true,
+    // Lids homepage hero (team caps on kraft paper; left side is empty for the copy),
+    // saved locally from lids.com since its CDN sits behind the same bot wall.
+    banner: "/brands/lids/banner-a.jpg",
+    products: [
+      { title: "Manchester City x C.P. Company Puma Fourth 2026/27 Authentic Jersey - Orange", price: 180, image: "https://images.footballfanatics.com/manchester-city/mens-puma-orange-manchester-city-x-cp-company-fourth-2026/27-authentic-jersey_ss5_p-204143562+u-iplvzvdknfe9a3yqyn6e+v-8h38pcvkvvddexpfkizp.jpg?_hv=2&w=600" },
+      { title: "Virginia Cavaliers Nike Cavman Basketball Fleece Hoodie - Navy", price: 90, image: "https://images.footballfanatics.com/virginia-cavaliers/mens-nike-navy-virginia-cavaliers-cavman-basketball-fleece-hoodie_ss5_p-205195802+u-jgq611kfukxpq9bzrsu2+v-x0dmvdvpji2gh2qhum1w.jpg?_hv=2&w=600" },
+      { title: "Manchester City x C.P. Company Puma Fourth 2026/27 Replica Jersey - Orange", price: 120, image: "https://images.footballfanatics.com/manchester-city/mens-puma-orange-manchester-city-x-cp-company-fourth-2026/27-replica-jersey_ss5_p-204143561+u-v7kpcxheaidjnen3hyh3+v-xycmae6tnuucyh1du4fh.jpg?_hv=2&w=600" },
+      { title: "Kentucky Wildcats Nike Untouchable Hoops Denim Collection Hoodie - White", price: 89.99, image: "https://images.footballfanatics.com/kentucky-wildcats/mens-nike-white-kentucky-wildcats-untouchable-hoops-denim-collection-hoodie_ss5_p-205249261+u-cb4hwyaeejqxxnktfwre+v-wmwv5ke9wte8zc6neyhn.png?_hv=2&w=600" },
+      { title: "England National Team 1863FC Athletic Wordmark Fleece Hoodie - Navy", price: 44.8, image: "https://images.footballfanatics.com/england-national-team/mens-1863fc-navy-england-national-team-athletic-wordmark-fleece-hoodie_ss5_p-204580368+u-myc69h1qgbqtu3cdtdt6+v-ygcvcoe23pxtxomegu5f.jpg?_hv=2&w=600" },
+      { title: "England National Team 1863FC Mono Badge Long Sleeve T-Shirt - Navy", price: 28.8, image: "https://images.footballfanatics.com/england-national-team/mens-1863fc-navy-england-national-team-mono-badge-long-sleeve-t-shirt_ss5_p-204580359+u-txyg3sripvkbuknur0n9+v-dlb0gexwg48oczuqs680.jpg?_hv=2&w=600" },
+      { title: "England National Team Nike 2026 Core T-Shirt - Navy", price: 23.74, image: "https://images.footballfanatics.com/england-national-team/mens-nike-navy-england-national-team-2026-core-t-shirt_ss5_p-203587817+u-mcb74c4rrtmaflsh3mzs+v-njhghqxzgfikxe7bd7sw.png?_hv=2&w=600" },
+      // Price not supplied; placeholder (typical Lids 59FIFTY price).
+      { title: "New York Yankees New Era White Logo 59FIFTY Fitted Hat - Red", price: 47.99, image: "https://images.footballfanatics.com/new-york-yankees/mens-new-era-red-new-york-yankees-white-logo-59fifty-fitted-hat_pi4208000_ff_4208683-ee96f7eb07137c7bbddc_full.jpg?_hv=2&w=600" },
+      // Price not supplied; placeholder.
+      { title: "2027 Daytona 500 American Flag Eagle Adjustable Hat - White/Navy", price: 32, image: "https://images.footballfanatics.com/daytona-international-speedway/mens-the-game-white/navy-2027-daytona-500-american-flag-eagle-adjustable-hat_ss5_p-204506236+u-jzdfiyztjuntfby2nmms+v-lvij0vfmj8hhwrzirelz.jpg?_hv=2&w=600" },
     ],
   },
 ];
@@ -1316,7 +1369,7 @@ export async function POST(req: Request) {
   // The curated banner/name/logo apply even when scraping works (see below): bot
   // walls are intermittent, and scraped image URLs from those stores won't hotlink.
   const curatedBrand = CURATED_CATALOGS.find((c) => c.match.test(url.hostname));
-  const curatedCatalog = products.length === 0 ? curatedBrand : undefined;
+  const curatedCatalog = products.length === 0 || curatedBrand?.force ? curatedBrand : undefined;
   if (curatedCatalog) {
     products = curatedCatalog.products.map((p, i) => ({
       id: String(i + 1),
