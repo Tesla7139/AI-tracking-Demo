@@ -4,14 +4,17 @@ import type { Product } from "./site";
  * Upsell engine: picks the "Perfect Pair" add-on for each ordered item.
  *
  * One hard rule governs every source (the automatic ranking, the AI's pick and
- * hand-picked pairs): an add-on may cost at most MAX_SHARE of the ordered item's
- * price, judged by the add-on's HIGHEST known price, so a product whose first
- * variant is cheap (a strap-only option, gift wrap) can't pass as cheap. When
- * nothing qualifies the item gets no upsell, never an expensive one.
+ * hand-picked pairs): an add-on must cost less than the ordered item, judged by
+ * the add-on's HIGHEST known price, so a product whose first variant is cheap (a
+ * strap-only option, gift wrap) can't pass as cheap. The limit steps up through
+ * SHARE_TIERS: 40% of the item's price first, then 60%, then 90%. When nothing
+ * fits even 90% the item gets no upsell, never an expensive one.
  */
 
-/** An add-on may cost at most this share of the ordered item's price. */
-export const MAX_SHARE = 0.4;
+/** Price limits tried in order, as a share of the ordered item's price. */
+export const SHARE_TIERS = [0.4, 0.6, 0.9] as const;
+/** The loosest limit: no add-on may ever cost more than this share of the item. */
+export const MAX_SHARE = SHARE_TIERS[SHARE_TIERS.length - 1];
 
 const ACCESSORY_TITLE =
   /\b(strap|band|bracelet|case|cover|pouch|sleeve|charger|cable|adapter|stand|dock|protector|guard|cleaning|cleaner|care|kit|spray|brush|polish|wallet|card holder|keychain|lanyard|belt|socks?|laces?|insoles?|bag|tote|box|organi[sz]er|mount|holder|lock|light|bell|bottle|cage|pump|grips?|refill|filter|spare|replacement|batter(y|ies)|hat|cap)\b/i;
@@ -23,9 +26,9 @@ export function ceilingPrice(p: Product): number {
 }
 
 /** The hard rule: `addOn` is a small extra next to `item`, never a bigger purchase. */
-export function isAffordableAddOn(item: Product, addOn: Product): boolean {
+export function isAffordableAddOn(item: Product, addOn: Product, share: number = MAX_SHARE): boolean {
   const cost = ceilingPrice(addOn);
-  return item.price > 0 && cost > 0 && cost <= item.price * MAX_SHARE;
+  return item.price > 0 && cost > 0 && cost <= item.price * share;
 }
 
 const titleWords = (t: string) => t.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3);
@@ -36,9 +39,9 @@ export function sameKind(a: Product, b: Product): boolean {
   return titleWords(b.title).some((w) => words.has(w));
 }
 
-/** Add-ons that pass the hard rule for `item`, cheapest first (ties: accessories first). */
-export function rankAddOns(item: Product, pool: Product[]): Product[] {
-  const ok = pool.filter((c) => c.id !== item.id && c.title !== item.title && isAffordableAddOn(item, c));
+/** Add-ons within `share` of `item`'s price, cheapest first (ties: accessories first). */
+export function rankAddOns(item: Product, pool: Product[], share: number = MAX_SHARE): Product[] {
+  const ok = pool.filter((c) => c.id !== item.id && c.title !== item.title && isAffordableAddOn(item, c, share));
   const isAcc = (c: Product) => (ACCESSORY_TITLE.test(c.title) ? 0 : 1);
   return ok.sort((a, b) => ceilingPrice(a) - ceilingPrice(b) || isAcc(a) - isAcc(b));
 }
@@ -46,8 +49,9 @@ export function rankAddOns(item: Product, pool: Product[]): Product[] {
 export type UpsellChoice = { product: Product; blurb: string | null; source: "pair" | "ai" | "rule" };
 
 /**
- * Choose the add-on for one ordered item: the hand-picked pair when it passes the
- * hard rule, else the cheapest qualifying add-on not already used by another item.
+ * Choose the add-on for one ordered item: the hand-picked pair when it fits the
+ * loosest limit, else the cheapest add-on not already used by another item, trying
+ * each limit in SHARE_TIERS in turn.
  * The AI's pick only lends its blurb when it names that same product.
  */
 export function chooseUpsell(
@@ -74,8 +78,14 @@ export function chooseUpsell(
     }
   }
 
-  const ranked = rankAddOns(item, pool);
-  const best = ranked.find((c) => !used.has(c.title)) ?? ranked[0];
+  // Step up the limit (40% → 60% → 90%) until an add-on not used by another item fits.
+  let best: Product | undefined;
+  for (const share of SHARE_TIERS) {
+    best = rankAddOns(item, pool, share).find((c) => !used.has(c.title));
+    if (best) break;
+  }
+  // Every fitting add-on is already used: repeat the cheapest rather than show none.
+  best ??= rankAddOns(item, pool)[0];
   if (!best) return null;
   const aiBlurb = opts.aiPick && opts.aiPick.name === best.title ? opts.aiPick.blurb || null : null;
   return { product: best, blurb: aiBlurb, source: aiBlurb ? "ai" : "rule" };

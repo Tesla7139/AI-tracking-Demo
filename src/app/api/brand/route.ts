@@ -632,8 +632,8 @@ async function fetchAddOns(
   const anchorPrice = Number(match?.price);
   const scale = anchorPrice > 0 ? first.price / anchorPrice : 1;
 
-  // Cap at the priciest product (the ordered items are the highest-priced); each item
-  // then filters to its own price share.
+  // Cap at the loosest limit (90%) of the priciest product (the ordered items are the
+  // highest-priced); each item then filters to its own price share.
   const cap =
     Math.max(...products.map((p) => p.price).filter((n) => n > 0)) * ADDON_PRICE_SHARE;
   const seen = new Set(products.map((p) => p.title));
