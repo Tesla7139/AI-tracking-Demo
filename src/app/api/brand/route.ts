@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { MAX_SHARE as ADDON_PRICE_SHARE } from "@/lib/upsell";
 
 const execFileP = promisify(execFile);
 
@@ -586,7 +587,6 @@ const ADDON_QUERIES = [
   "charger cable care kit lock light pump bracelet",
 ];
 const ADDON_WORDS = ["accessories", "strap", "case", "bag", "lock", "light", "charger", "care"];
-const ADDON_PRICE_SHARE = 0.4; // keep in step with lib/tracking
 const MAX_ADDONS = 6;
 
 type PredictiveProduct = {
@@ -594,6 +594,9 @@ type PredictiveProduct = {
   handle?: string;
   title?: string;
   price?: string | number;
+  // Predictive search's `price` is the cheapest variant; these give the full range.
+  price_min?: string | number;
+  price_max?: string | number;
   image?: string | null;
   featured_image?: { url?: string | null } | null;
 };
@@ -629,15 +632,18 @@ async function fetchAddOns(
   const anchorPrice = Number(match?.price);
   const scale = anchorPrice > 0 ? first.price / anchorPrice : 1;
 
-  // Cap at the priciest ordered item; each item filters to its own price share later.
+  // Cap at the priciest product (the ordered items are the highest-priced); each item
+  // then filters to its own price share.
   const cap =
-    Math.max(...products.slice(0, orderCount).map((p) => p.price).filter((n) => n > 0)) * ADDON_PRICE_SHARE;
+    Math.max(...products.map((p) => p.price).filter((n) => n > 0)) * ADDON_PRICE_SHARE;
   const seen = new Set(products.map((p) => p.title));
   const out: DemoProductOut[] = [];
   for (const p of groups.flat()) {
     const title = String(p.title ?? "").trim();
     const price = Math.round(Number(p.price) * scale);
-    if (!title || !price || price > cap || seen.has(title)) continue;
+    // Judge by the most expensive variant, so a cheap first option can't hide a big-ticket product.
+    const maxPrice = Math.max(price, Math.round(Number(p.price_max ?? 0) * scale) || 0);
+    if (!title || !price || maxPrice > cap || seen.has(title)) continue;
     seen.add(title);
     out.push({
       id: String(p.id ?? p.handle ?? title),
@@ -646,7 +652,7 @@ async function fetchAddOns(
       price,
       qty: 1,
       image: p.image || p.featured_image?.url || null,
-      variants: [{ title: "Default", price }],
+      variants: [{ title: "Default", price: maxPrice }],
     });
   }
   return out.slice(0, MAX_ADDONS);

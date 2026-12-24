@@ -3,6 +3,7 @@
  * the sample arrays below are the fallback when a store's catalog can't be read.
  */
 import type { Product } from "./site";
+import { chooseUpsell } from "./upsell";
 
 /** Estimated delivery = a couple of days out from now, formatted for the EDD card. */
 export function estimatedDelivery(now: Date = new Date()) {
@@ -105,51 +106,53 @@ export type OrderItem = {
 };
 export type ItemGuide = { setup: string[]; maintain: string[] };
 
-const SAMPLE_ORDER_ITEMS: OrderItem[] = [
+// ---- Sample catalog (stores whose products can't be read) ----
+// Runs through the same engine as a real store: the two highest-priced products are
+// the order, and each gets the cheapest add-on within the price rule (lib/upsell),
+// so the sample can never show an upsell that costs more than the item.
+const sample = (id: string, title: string, price: number, img: string, variant = ""): Product => ({
+  id, title, variant, price, qty: 1, image: UIMG(img),
+});
+const SAMPLE_CATALOG: Product[] = [
+  sample("s1", "Canvas High-Top Sneakers", 72, "1607522370275-f14206abe5d3", "Red · 9"),
+  sample("s2", "Relaxed Fleece Hoodie", 68, "1556821840-3a63f95609a7", "Heather Grey · M"),
+  sample("s3", "Straight-Leg Dark Jeans", 58, "1624378439575-d8705ad7ae80"),
+  sample("s4", "Leather Bifold Wallet", 45, "1627123424574-724758594e93"),
+  sample("s5", "Everyday Cotton Tee", 38, "1521572163474-6864f9cf17ab"),
+  sample("s6", "Printed Mini Handbag", 34, "1591561954557-26941169b49e"),
+  sample("s7", "Merino Wool Beanie", 26, "1576871337632-b9aef4c17ab9"),
+  sample("s8", "Ribbed Crew Socks (3-pack)", 16, "1586350977771-b3b0abd50c82"),
+];
+// Fallback photo for products without one.
+const SAMPLE_IMAGE = UIMG("1521572163474-6864f9cf17ab");
+const SAMPLE_TIPS: TipsPick[] = [
   {
-    name: "Everyday Cotton Tee",
-    variant: "Black · M",
-    qty: 1,
-    price: 38,
-    image: UIMG("1521572163474-6864f9cf17ab"),
-    styleTip: "Pair it with relaxed chinos and clean sneakers for an easy, put-together everyday look.",
-    careTip: "Machine wash cold and tumble dry low to keep the fabric soft and true to size.",
-    usageTip: "Layer it under a jacket or wear it solo, a versatile staple for any season.",
-    rec: {
-      name: "Relaxed Chino Pants",
-      blurb: "Soft, breathable stretch-cotton chinos that pair with everything in your rotation.",
-      image: UIMG("1624378439575-d8705ad7ae80"),
-    },
+    forItem: "Canvas High-Top Sneakers",
+    proTip: "Keep it clean and casual with cuffed denim and a crew tee.",
+    careTip: "Spot-clean with a damp cloth and air-dry away from direct heat to protect the canvas.",
   },
   {
-    name: "Canvas Low-Top Sneakers",
-    variant: "Off-White · 9",
-    qty: 1,
-    price: 72,
-    image: UIMG("1542291026-7eec264c27ff"),
-    styleTip: "Keep it clean and casual with cuffed denim and a crew tee.",
-    careTip: "Spot-clean with a damp cloth and air-dry away from direct heat to protect the canvas.",
-    usageTip: "Great for daily wear, travel, and weekend outings.",
-    rec: {
-      name: "No-Show Sock 3-Pack",
-      blurb: "Cushioned, breathable no-show socks designed to stay put inside low-tops.",
-      image: UIMG("1586350977771-b3b0abd50c82"),
-    },
+    forItem: "Relaxed Fleece Hoodie",
+    proTip: "Layer it over a tee with joggers or chinos for an easy weekend look.",
+    careTip: "Wash inside out on cold and lay flat to dry to keep the fleece soft.",
+  },
+];
+// Blurbs for the add-ons the engine picks (matched by name, like an AI pick).
+const SAMPLE_BLURBS: UpsellPick[] = [
+  {
+    forItem: "Canvas High-Top Sneakers",
+    name: "Ribbed Crew Socks (3-pack)",
+    blurb: "Cushioned, breathable crew socks that keep your new sneakers comfortable all day.",
+  },
+  {
+    forItem: "Relaxed Fleece Hoodie",
+    name: "Merino Wool Beanie",
+    blurb: "A soft merino beanie to finish your hoodie look on colder days.",
   },
 ];
 
 // ---- New arrivals ----
 export type ArrivalProduct = { name: string; price: number; image: string };
-const SAMPLE_NEW_ARRIVALS: ArrivalProduct[] = [
-  { name: "Merino Wool Beanie", price: 28, image: UIMG("1607522370275-f14206abe5d3") },
-  { name: "Everyday Canvas Tote", price: 34, image: UIMG("1591561954557-26941169b49e") },
-  { name: "Ribbed Crew Socks (3-pack)", price: 18, image: UIMG("1583743814966-8936f5b7be1a") },
-  { name: "Relaxed Fleece Hoodie", price: 68, image: UIMG("1556821840-3a63f95609a7") },
-  { name: "Leather Card Holder", price: 45, image: UIMG("1627123424574-724758594e93") },
-  { name: "Everyday Cotton Tee", price: 38, image: UIMG("1521572163474-6864f9cf17ab") },
-  { name: "Canvas Low-Top Sneakers", price: 72, image: UIMG("1542291026-7eec264c27ff") },
-  { name: "Relaxed Chino Pants", price: 58, image: UIMG("1624378439575-d8705ad7ae80") },
-];
 
 // Match fee/label entries, not merchandise such as "Shipping Box" or "Return Shipping Kit".
 const SHIPPING_SERVICE_TITLE = /^(?:(?:return\s+)?shipping(?:\s+(?:fee|charge|cost|label))?|return\s+(?:postage|label))$/i;
@@ -164,34 +167,15 @@ export function getPaidProducts(products: Product[]): Product[] {
 type UpsellPick = { forItem: string; name: string; blurb: string };
 type TipsPick = { forItem: string; proTip: string; careTip: string };
 
-// An add-on should be a small extra, not a second big purchase: prefer products at
-// most this share of the ordered item's price.
-const ADDON_PRICE_SHARE = 0.4;
-const ACCESSORY_TITLE =
-  /\b(strap|band|bracelet|case|cover|pouch|sleeve|charger|cable|adapter|stand|dock|protector|guard|cleaning|cleaner|care|kit|spray|brush|polish|wallet|card holder|keychain|lanyard|belt|socks?|laces?|insoles?|bag|tote|box|organi[sz]er|mount|holder|lock|light|bell|bottle|cage|pump|grips?|refill|filter|spare|replacement|batter(y|ies))\b/i;
-
-/** Add-on candidates for an ordered product, best first: products within
- *  ADDON_PRICE_SHARE of its price (accessories first), else accessories that are
- *  still cheaper than it. Never another main product at a similar or higher price. */
-/** True when two products share a meaningful title word ("Konark Clock" / "Table Clock"). */
-function sameKind(a: Product, b: Product): boolean {
-  const words = new Set(a.title.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3));
-  return b.title.toLowerCase().split(/[^a-z]+/).some((w) => words.has(w));
-}
-
-function addOnCandidates(p: Product, paid: Product[]): Product[] {
-  const others = paid.filter((c) => c.id !== p.id && c.title !== p.title);
-  const isAcc = (c: Product) => ACCESSORY_TITLE.test(c.title);
-  // Same kind first (a clock gets a clock), then accessories, then the rest.
-  const small = others.filter((c) => c.price <= p.price * ADDON_PRICE_SHARE);
-  if (small.length) {
-    return [
-      ...small.filter((c) => sameKind(p, c)),
-      ...small.filter((c) => !sameKind(p, c) && isAcc(c)),
-      ...small.filter((c) => !sameKind(p, c) && !isAcc(c)),
-    ];
-  }
-  return others.filter((c) => c.price < p.price && ACCESSORY_TITLE.test(c.title)).sort((a, b) => a.price - b.price);
+/**
+ * The products shown as the order. A hand-built order (brand.orderCount set) keeps
+ * the catalog's order; otherwise the catalog is sorted by price, highest first, and
+ * the top two are the ordered items (the add-ons then come from the cheap end).
+ */
+export function orderedProducts(products: Product[], count?: number): Product[] {
+  const paid = getPaidProducts(products);
+  if (count !== undefined) return paid.slice(0, count);
+  return [...paid].sort((a, b) => b.price - a.price).slice(0, 2);
 }
 
 /** Build demo orders and paid recommendations; only missing catalogs use samples. */
@@ -200,41 +184,25 @@ export function buildOrderItems(
   upsells?: UpsellPick[] | null,
   tips?: TipsPick[] | null,
   addOns: Product[] = [],
-  count = 2,
+  count?: number,
   pairs?: Record<string, { name: string; blurb: string } | null>
 ): OrderItem[] {
-  if (products.length === 0) return SAMPLE_ORDER_ITEMS;
+  if (products.length === 0) {
+    return buildOrderItems(SAMPLE_CATALOG, SAMPLE_BLURBS, SAMPLE_TIPS);
+  }
   const paid = getPaidProducts(products);
   // Upsells can come from the catalog or the store's accessories (brand.addOns).
   const pool = [...paid, ...getPaidProducts(addOns)];
   const used = new Set<string>();
-  return paid.slice(0, count).map((p) => {
-    const candidates = addOnCandidates(p, pool);
-    // Best candidate another item isn't already using (so two items don't repeat one add-on).
-    let rec: Product | undefined = candidates.find((c) => !used.has(c.title)) ?? candidates[0];
-    let blurb = "A perfect match to round out your order, hand-picked to pair with your pick.";
-
-    // Cached/generated names must still resolve to one distinct, paid product.
-    const pick = upsells?.find((u) => u.forItem === p.title);
-    if (pick) {
-      const matches = pool.filter((candidate) => candidate.title === pick.name);
-      // When a same-kind add-on exists, the AI's pick must be one too.
-      const kind = candidates.filter((c) => sameKind(p, c));
-      const allowed = kind.length ? kind : candidates;
-      if (matches.length === 1 && allowed.includes(matches[0])) {
-        rec = matches[0];
-        blurb = pick.blurb || blurb;
-      }
-    }
-
-    // A hand-picked pairing (brand.pairs) beats both the rule and the AI.
-    if (pairs && p.title in pairs) {
-      const pair = pairs[p.title];
-      const product = pair ? pool.find((c) => c.title === pair.name) : undefined;
-      rec = product;
-      if (pair) blurb = pair.blurb;
-    }
-
+  return orderedProducts(products, count).map((p) => {
+    // Upsell engine (lib/upsell): hand-picked pair, else the cheapest add-on that
+    // passes the hard price rule.
+    const choice = chooseUpsell(p, pool, used, {
+      pair: pairs && p.title in pairs ? pairs[p.title] : undefined,
+      aiPick: upsells?.find((u) => u.forItem === p.title),
+    });
+    const rec = choice?.product;
+    const blurb = choice?.blurb || "A perfect match to round out your order, hand-picked to pair with your pick.";
     if (rec) used.add(rec.title);
 
     // AI-written tips for this exact product; neutral fallbacks until they arrive.
@@ -245,25 +213,29 @@ export function buildOrderItems(
       variant: p.variant || "Standard",
       qty: p.qty || 1,
       price: p.price,
-      image: p.image || SAMPLE_ORDER_ITEMS[0].image,
+      image: p.image || SAMPLE_IMAGE,
       styleTip: tip?.proTip || "Make it part of your everyday routine to get the most out of it.",
       careTip: tip?.careTip || "Follow the care instructions that come with it to keep it in top shape.",
       usageTip: "",
       rec: rec ? {
         name: rec.title,
         blurb,
-        image: rec.image || SAMPLE_ORDER_ITEMS[0].rec?.image || "",
+        image: rec.image || SAMPLE_IMAGE,
       } : null,
     };
   });
 }
 
 /** Build paid New Arrivals; don't substitute samples for an all-free catalog. */
-export function buildNewArrivals(products: Product[], orderCount = 2): ArrivalProduct[] {
-  if (products.length === 0) return SAMPLE_NEW_ARRIVALS;
+export function buildNewArrivals(products: Product[], orderCount?: number): ArrivalProduct[] {
+  if (products.length === 0) return buildNewArrivals(SAMPLE_CATALOG);
   const paid = getPaidProducts(products);
   // Keep new picks first, then include products already shown in the order above.
-  const src = [...paid.slice(orderCount), ...paid.slice(0, orderCount)];
+  // Without a hand-built order, new picks are sorted by price, highest first.
+  const ordered = orderedProducts(products, orderCount);
+  const picks = paid.filter((p) => !ordered.includes(p));
+  if (orderCount === undefined) picks.sort((a, b) => b.price - a.price);
+  const src = [...picks, ...ordered];
   return src.slice(0, 10).map((p) => ({ name: p.title, price: p.price, image: p.image || "" }));
 }
 

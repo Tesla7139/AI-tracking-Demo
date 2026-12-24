@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Brand } from "@/lib/site";
-import { getPaidProducts } from "@/lib/tracking";
+import { getPaidProducts, orderedProducts } from "@/lib/tracking";
 import type { UpsellRec, HeroCopy, ItemTips } from "@/lib/ai";
 
 export type Generated = {
@@ -34,7 +34,7 @@ export function useGenerated(brand: Brand | null): Generated | null {
             brandName: brand.brandName,
             city: brand.city,
             country: brand.country,
-            orderedTitles: products.slice(0, brand.orderCount ?? 2).map((p) => p.title),
+            orderedTitles: orderedProducts(products, brand.orderCount).map((p) => p.title),
             catalogTitles: [...products, ...(brand.addOns ?? [])].map((p) => p.title),
           }),
         });
