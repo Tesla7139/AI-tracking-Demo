@@ -3,7 +3,7 @@
  * the sample arrays below are the fallback when a store's catalog can't be read.
  */
 import type { Product } from "./site";
-import { chooseUpsell } from "./upsell";
+import { chooseUpsell, rankAddOns } from "./upsell";
 
 /** Estimated delivery = a couple of days out from now, formatted for the EDD card. */
 export function estimatedDelivery(now: Date = new Date()) {
@@ -153,18 +153,25 @@ const SAMPLE_BLURBS: UpsellPick[] = [
 
 // ---- New arrivals ----
 export type ArrivalProduct = { name: string; price: number; image: string };
+/** New Arrivals shows at most this many products. */
+const MAX_ARRIVALS = 8;
 
 // Match fee/label entries, not merchandise such as "Shipping Box" or "Return Shipping Kit".
 const SHIPPING_SERVICE_TITLE = /^(?:(?:return\s+)?shipping(?:\s+(?:fee|charge|cost|label))?|return\s+(?:postage|label))$/i;
 
-/** Exclude free gifts, invalid prices and shipping services from demo merchandise. */
+// Gift cards and e-gift vouchers are not merchandise to order, pair or recommend.
+const GIFT_CARD_TITLE = /\b(?:e-?)?gift\s*(?:card|certificate|voucher)s?\b/i;
+
+/** Exclude free gifts, gift cards, invalid prices and shipping services from demo merchandise. */
 export function getPaidProducts(products: Product[]): Product[] {
   return products.filter((p) =>
-    Number.isFinite(p.price) && p.price > 0 && !SHIPPING_SERVICE_TITLE.test(p.title.trim())
+    Number.isFinite(p.price) && p.price > 0 &&
+    !SHIPPING_SERVICE_TITLE.test(p.title.trim()) && !GIFT_CARD_TITLE.test(p.title)
   );
 }
 
-type UpsellPick = { forItem: string; name: string; blurb: string };
+// name null = the AI found nothing in the store that goes with the item.
+type UpsellPick = { forItem: string; name: string | null; blurb: string };
 type TipsPick = { forItem: string; proTip: string; careTip: string };
 
 /**
@@ -176,6 +183,30 @@ export function orderedProducts(products: Product[], count?: number): Product[] 
   const paid = getPaidProducts(products);
   if (count !== undefined) return paid.slice(0, count);
   return [...paid].sort((a, b) => b.price - a.price).slice(0, 2);
+}
+
+/** Products an upsell may come from: the catalog plus the store's accessories
+ *  (brand.addOns), never a product that is already in the order. */
+function upsellPool(products: Product[], addOns: Product[] = [], count?: number): Product[] {
+  const orderedTitles = new Set(orderedProducts(products, count).map((p) => p.title));
+  return [...getPaidProducts(products), ...getPaidProducts(addOns)].filter((c) => !orderedTitles.has(c.title));
+}
+
+/** For each ordered item, the add-ons that pass the price rule (cheapest first), for
+ *  the AI to judge which one actually goes with the item. */
+export function upsellCandidates(
+  products: Product[],
+  addOns: Product[] = [],
+  count?: number
+): { item: string; candidates: { title: string; price: number }[] }[] {
+  const pool = upsellPool(products, addOns, count);
+  return orderedProducts(products, count).map((p) => ({
+    item: p.title,
+    candidates: rankAddOns(p, pool)
+      .sort((a, b) => a.price - b.price)
+      .slice(0, 15)
+      .map((c) => ({ title: c.title, price: c.price })),
+  }));
 }
 
 /** Build demo orders and paid recommendations; only missing catalogs use samples. */
@@ -190,16 +221,16 @@ export function buildOrderItems(
   if (products.length === 0) {
     return buildOrderItems(SAMPLE_CATALOG, SAMPLE_BLURBS, SAMPLE_TIPS);
   }
-  const paid = getPaidProducts(products);
-  // Upsells can come from the catalog or the store's accessories (brand.addOns).
-  const pool = [...paid, ...getPaidProducts(addOns)];
+  const ordered = orderedProducts(products, count);
+  const pool = upsellPool(products, addOns, count);
   const used = new Set<string>();
-  return orderedProducts(products, count).map((p) => {
+  return ordered.map((p) => {
     // Upsell engine (lib/upsell): hand-picked pair, else the cheapest add-on that
     // passes the hard price rule.
     const choice = chooseUpsell(p, pool, used, {
       pair: pairs && p.title in pairs ? pairs[p.title] : undefined,
-      aiPick: upsells?.find((u) => u.forItem === p.title),
+      // undefined until the AI answers; then its pick (or "none") for this item.
+      aiPick: upsells ? upsells.find((u) => u.forItem === p.title) : undefined,
     });
     const rec = choice?.product;
     const blurb = choice?.blurb || "A perfect match to round out your order, hand-picked to pair with your pick.";
@@ -230,13 +261,11 @@ export function buildOrderItems(
 export function buildNewArrivals(products: Product[], orderCount?: number): ArrivalProduct[] {
   if (products.length === 0) return buildNewArrivals(SAMPLE_CATALOG);
   const paid = getPaidProducts(products);
-  // Keep new picks first, then include products already shown in the order above.
-  // Without a hand-built order, new picks are sorted by price, highest first.
-  const ordered = orderedProducts(products, orderCount);
-  const picks = paid.filter((p) => !ordered.includes(p));
-  if (orderCount === undefined) picks.sort((a, b) => b.price - a.price);
-  const src = [...picks, ...ordered];
-  return src.slice(0, 10).map((p) => ({ name: p.title, price: p.price, image: p.image || "" }));
+  // Never repeat products already in the order; show the cheapest, lowest price first.
+  const orderedTitles = new Set(orderedProducts(products, orderCount).map((p) => p.title));
+  const picks = paid.filter((p) => !orderedTitles.has(p.title));
+  picks.sort((a, b) => a.price - b.price);
+  return picks.slice(0, MAX_ARRIVALS).map((p) => ({ name: p.title, price: p.price, image: p.image || "" }));
 }
 
 // ---- Order details ----

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Brand } from "@/lib/site";
-import { getPaidProducts, orderedProducts } from "@/lib/tracking";
+import { getPaidProducts, orderedProducts, upsellCandidates } from "@/lib/tracking";
 import type { UpsellRec, HeroCopy, ItemTips } from "@/lib/ai";
 
 export type Generated = {
@@ -36,6 +36,7 @@ export function useGenerated(brand: Brand | null): Generated | null {
             country: brand.country,
             orderedTitles: orderedProducts(products, brand.orderCount).map((p) => p.title),
             catalogTitles: [...products, ...(brand.addOns ?? [])].map((p) => p.title),
+            upsellCandidates: upsellCandidates(brand.products, brand.addOns ?? [], brand.orderCount),
           }),
         });
         if (!cancelled && res.ok) setGen((await res.json()) as Generated);

@@ -39,20 +39,42 @@ export function sameKind(a: Product, b: Product): boolean {
   return titleWords(b.title).some((w) => words.has(w));
 }
 
-/** Add-ons within `share` of `item`'s price, cheapest first (ties: accessories first). */
+/** True when every title word `c` shares with `item` is also shared by `pick`. */
+function noCloserToItem(item: Product, c: Product, pick: Product): boolean {
+  const itemWords = new Set(titleWords(item.title));
+  const pickWords = new Set(titleWords(pick.title));
+  return titleWords(c.title).every((w) => !itemWords.has(w) || pickWords.has(w));
+}
+
+/**
+ * Quick relatedness guess used until the AI has judged the pairing: 0 when the add-on
+ * shares a title word with the item ("Hair Topper" / "Hair Perfume"), 1 for a generic
+ * accessory (strap, case, socks…), 2 for anything else.
+ */
+export function relatedness(item: Product, addOn: Product): number {
+  if (sameKind(item, addOn)) return 0;
+  return ACCESSORY_TITLE.test(addOn.title) ? 1 : 2;
+}
+
+/** Add-ons within `share` of `item`'s price: most related first, then cheapest. */
 export function rankAddOns(item: Product, pool: Product[], share: number = MAX_SHARE): Product[] {
   const ok = pool.filter((c) => c.id !== item.id && c.title !== item.title && isAffordableAddOn(item, c, share));
-  const isAcc = (c: Product) => (ACCESSORY_TITLE.test(c.title) ? 0 : 1);
-  return ok.sort((a, b) => ceilingPrice(a) - ceilingPrice(b) || isAcc(a) - isAcc(b));
+  return ok.sort((a, b) => relatedness(item, a) - relatedness(item, b) || ceilingPrice(a) - ceilingPrice(b));
 }
 
 export type UpsellChoice = { product: Product; blurb: string | null; source: "pair" | "ai" | "rule" };
 
 /**
- * Choose the add-on for one ordered item: the hand-picked pair when it fits the
- * loosest limit, else the cheapest add-on not already used by another item, trying
- * each limit in SHARE_TIERS in turn.
- * The AI's pick only lends its blurb when it names that same product.
+ * Choose the add-on for one ordered item, in this order:
+ * 1. the hand-picked pair, when it fits the loosest price limit;
+ * 2. the AI's pick, which judges whether the product actually goes with the item.
+ *    It must still pass the price rule. If another item already shows it, an
+ *    unused sibling of the same kind is used, else it repeats (a related repeat
+ *    beats an unrelated product). An AI
+ *    answer of "nothing related" (name null) means no upsell;
+ * 3. until the AI has answered: the most related add-on by title words, cheapest
+ *    first, trying each limit in SHARE_TIERS in turn.
+ * `aiPick` undefined means the AI hasn't answered (or is off); null name means "none".
  */
 export function chooseUpsell(
   item: Product,
@@ -60,7 +82,7 @@ export function chooseUpsell(
   used: Set<string>,
   opts: {
     pair?: { name: string; blurb: string } | null;
-    aiPick?: { name: string; blurb: string } | null;
+    aiPick?: { name: string | null; blurb: string };
   } = {}
 ): UpsellChoice | null {
   const byName = (name: string) => {
@@ -78,6 +100,22 @@ export function chooseUpsell(
     }
   }
 
+  if (opts.aiPick) {
+    const name = opts.aiPick.name;
+    if (name === null) return null; // the AI found nothing in the store that goes with it
+    const p = byName(name);
+    if (p && p.title !== item.title && isAffordableAddOn(item, p)) {
+      // Already shown under another item: prefer an unused sibling of the same kind
+      // (another colour of the same straps, the matching case for another model).
+      // It may not be closer to the ordered item than the pick is (a necklace set
+      // sharing "earring" with the picked earrings is still another necklace).
+      const sibling = used.has(p.title)
+        ? rankAddOns(item, pool).find((c) => !used.has(c.title) && sameKind(c, p) && noCloserToItem(item, c, p))
+        : undefined;
+      return { product: sibling ?? p, blurb: opts.aiPick.blurb || null, source: "ai" };
+    }
+  }
+
   // Step up the limit (40% → 60% → 90%) until an add-on not used by another item fits.
   let best: Product | undefined;
   for (const share of SHARE_TIERS) {
@@ -87,6 +125,5 @@ export function chooseUpsell(
   // Every fitting add-on is already used: repeat the cheapest rather than show none.
   best ??= rankAddOns(item, pool)[0];
   if (!best) return null;
-  const aiBlurb = opts.aiPick && opts.aiPick.name === best.title ? opts.aiPick.blurb || null : null;
-  return { product: best, blurb: aiBlurb, source: aiBlurb ? "ai" : "rule" };
+  return { product: best, blurb: null, source: "rule" };
 }

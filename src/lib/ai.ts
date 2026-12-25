@@ -88,26 +88,33 @@ export async function generateBrandFacts(
   return out ? asStrings(out.facts) : null;
 }
 
-export type UpsellRec = { forItem: string; name: string; blurb: string };
+// name null = nothing in the store genuinely goes with the item.
+export type UpsellRec = { forItem: string; name: string | null; blurb: string };
+export type UpsellCandidates = { item: string; candidates: { title: string; price: number }[] }[];
 
-/** For each ordered item, pick the best-matching add-on from the catalog + a one-line reason. */
-export async function recommendUpsells(
-  orderedTitles: string[],
-  catalogTitles: string[]
-): Promise<UpsellRec[] | null> {
+/**
+ * For each ordered item, pick the add-on that actually goes with it, from that item's
+ * candidates (already price-checked, cheapest first), or say none does. Picks outside
+ * an item's candidate list are dropped, so the price rule can't be bypassed.
+ */
+export async function recommendUpsells(items: UpsellCandidates): Promise<UpsellRec[] | null> {
   const out = await chatJSON(
-    `A shopper ordered these items: ${JSON.stringify(orderedTitles)}. ` +
-      `The store's catalog is: ${JSON.stringify(catalogTitles)}. ` +
-      `For EACH ordered item pick the single best complementary add-on from the catalog (must be an exact catalog title, and different from the ordered item). ` +
-      `The add-on should be a small, low-priced accessory for that item (a strap, case, care kit, charger and so on), never another main product of the same kind. ` +
-      `Return JSON {"recs": [{"forItem": string, "name": string, "blurb": string}]} where blurb is a friendly one-line reason the two pair well, under 26 words.`
+    `A shopper ordered the items below. For each, "candidates" lists store products that may be offered as a small add-on, cheapest first. ` +
+      `For EACH item pick the CHEAPEST candidate that genuinely goes with that exact item: something used, worn or styled with it, that protects, stores, cleans or maintains it, or that a buyer of it would naturally want next. ` +
+      `Never pick an alternative to the item itself: another jersey for a jersey, another necklace for a necklace, another shoe for a shoe or another bike for a bike is NOT an add-on. ` +
+      `A smaller companion piece is fine (matching earrings for a necklace, socks for shoes, a travel-size mini of a perfume, a cap for a jersey). ` +
+      `A random cheap product from the store is NOT related. Prefer a different product for each item, but repeat one rather than pick something unrelated. If no candidate is truly related, use null for name. ` +
+      `Items: ${JSON.stringify(items)}. ` +
+      `Return JSON {"recs": [{"forItem": string, "name": string | null, "blurb": string}]} with forItem copied exactly from the list, name copied exactly from that item's candidates (or null), and blurb a friendly one-line reason the two pair well, under 26 words (empty when name is null).`
   );
   const recs = out?.recs;
   if (!Array.isArray(recs)) return null;
-  return recs.filter(
-    (r): r is UpsellRec =>
-      r && typeof r.forItem === "string" && typeof r.name === "string" && typeof r.blurb === "string"
-  );
+  return recs.filter((r): r is UpsellRec => {
+    if (!r || typeof r.forItem !== "string" || typeof r.blurb !== "string") return false;
+    const entry = items.find((it) => it.item === r.forItem);
+    if (!entry) return false;
+    return r.name === null || (typeof r.name === "string" && entry.candidates.some((c) => c.title === r.name));
+  });
 }
 
 export type ItemTips = { forItem: string; proTip: string; careTip: string };

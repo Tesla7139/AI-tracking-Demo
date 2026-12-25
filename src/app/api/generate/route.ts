@@ -6,6 +6,7 @@ import {
   generateHeroCopy,
   generateItemTips,
   recommendUpsells,
+  type UpsellCandidates,
 } from "@/lib/ai";
 
 export const runtime = "nodejs";
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
     country?: string;
     orderedTitles?: string[];
     catalogTitles?: string[];
+    upsellCandidates?: UpsellCandidates;
   };
   try {
     body = await req.json();
@@ -54,10 +56,10 @@ export async function POST(req: Request) {
     });
   }
 
-  const { brandName, description, city, country, orderedTitles, catalogTitles } = body;
+  const { brandName, description, city, country, orderedTitles, catalogTitles, upsellCandidates } = body;
 
   // Serve from cache when the same brand/city/order was already generated.
-  const cacheKey = JSON.stringify({ brandName, city, country, orderedTitles });
+  const cacheKey = JSON.stringify({ brandName, city, country, orderedTitles, upsellCandidates });
   const hit = CACHE.get(cacheKey);
   if (hit && hit.exp > Date.now()) {
     return NextResponse.json(hit.data);
@@ -66,8 +68,8 @@ export async function POST(req: Request) {
   const [cityFacts, brandFacts, upsells, itemTips, heroCopy] = await Promise.all([
     city ? generateCityFacts(city, country || "") : Promise.resolve(null),
     brandName ? generateBrandFacts(brandName, description) : Promise.resolve(null),
-    orderedTitles?.length && catalogTitles?.length
-      ? recommendUpsells(orderedTitles, catalogTitles)
+    upsellCandidates?.some((it) => it.candidates.length)
+      ? recommendUpsells(upsellCandidates)
       : Promise.resolve(null),
     orderedTitles?.length
       ? generateItemTips(brandName || "", orderedTitles)
